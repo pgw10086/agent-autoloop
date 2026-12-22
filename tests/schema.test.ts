@@ -2,10 +2,46 @@
 // the wire contract drifts from the validators, and conformance accepts a server that opens the wrong door.
 // Required job structure and inherited object names must not bypass schema checks; Unicode limits count code points.
 // FYI notices must accept only an optional boolean without weakening notice limits or changing question receipts.
+// Card details must survive receipt validation without allowing non-text or overlong details.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkSchema } from "../protocol/schema.ts";
 import { parseEvent, parseResult } from "../protocol/validate.ts";
+
+test("card details are optional text with a 4000-character limit on receipts", () => {
+  const notice = { title: "已核实", text: "可以继续" };
+  const ask = { ...notice, options: ["继续", "暂停"] };
+  for (const [kind, item] of Object.entries({ ask, notice })) {
+    for (const fields of [{}, { details: " \n" }, { details: "😀".repeat(4000) }]) {
+      const result = { outcome: "done", [kind]: [{ ...item, ...fields }] };
+      assert.deepEqual(parseResult(result), result);
+      assert.deepEqual(checkSchema("result", result), []);
+    }
+    for (const details of [null, 1, "😀".repeat(4001)]) {
+      const result = { outcome: "done", [kind]: [{ ...item, details }] };
+      assert.throws(() => parseResult(result));
+      assert.ok(checkSchema("result", result).length);
+    }
+  }
+  const card = {
+    ...ask,
+    id: 1,
+    version: 1,
+    kind: "ask",
+    state: "open",
+    ref: null,
+    recommend: null,
+    choice: null,
+    answer: null,
+    by: null,
+    result: null,
+    link: null,
+  };
+  for (const fields of [{}, { details: null }, { details: "测试结果" }]) {
+    assert.deepEqual(checkSchema("card", { ...card, ...fields }), []);
+  }
+  assert.ok(checkSchema("card", { ...card, details: 1 }).length);
+});
 
 test("notice receipts accept an optional boolean fyi and keep all other boundaries", () => {
   const notice = { title: "已设好", text: "每天九点检查", key: "daily-check" };

@@ -11,6 +11,7 @@ export type Card = {
   state: "open" | "decided" | "done" | "closed";
   title: string;
   text: string;
+  details?: string | null;
   options: string[];
   recommend: number | null;
   choice: number | null;

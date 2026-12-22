@@ -217,12 +217,13 @@ function createCard(draft: Draft, spec: Row, thread?: { rule: string; lane: stri
   const match = { key: spec.key, ...thread, ...(!spec.once && { state: "open" }) };
   const [existing] = rows(draft.view, "cards", match, 1, true);
   if (existing) return { card: existing.id, duplicate: true };
-  const { once, run, options, fyi, quiet, ...fields } = spec;
+  const { once, run, options, fyi, quiet, details, ...fields } = spec;
   const stored = {
     run_id: run ?? null,
     options: JSON.stringify(options ?? []),
     fyi: fyi ? 1 : 0,
     quiet: quiet ? 1 : 0,
+    ...(typeof details === "string" && details.trim() !== "" && { details }),
   };
   const state = fyi ? { state: "closed", closed_at: draft.at } : { state: "open" };
   const card = add(draft, "cards", { ...fields, ...stored, ...state, created_at: draft.at });
@@ -422,11 +423,15 @@ function clearFiredTimers(draft: Draft, run: Row) {
   for (const timer of rows(draft.view, "timers", { event_id: eventIds })) set(draft, "timers", timer.id, null);
 }
 
-/** Ends a run nothing will pick up again, and says so. */
-function stopRun(draft: Draft, run: Row, why: string, summary: string, words: string) {
+function cancelRun(draft: Draft, run: Row, summary: string) {
   put(draft, "runs", run.id, { state: "cancelled", finished_at: draft.at, summary });
   clearFiredTimers(draft, run);
   closeStopped(draft, run.id, summary);
+}
+
+/** Ends a run nothing will pick up again, and says so. */
+function stopRun(draft: Draft, run: Row, why: string, summary: string, words: string) {
+  cancelRun(draft, run, summary);
   notify(draft, `run:${run.id}:${why}`, run.rule, words, threadOf(run));
 }
 
@@ -907,9 +912,30 @@ const HANDLERS: Record<string, (draft: Draft, ...args: any[]) => unknown> = {
       const rule = rules.rules.find((rule: Rule) => rule.name === schedule.rule);
       if (!rule || eventRule(rule)) put(draft, "schedules", schedule.rule, { cron: null });
     }
+    const removed = new Map<string, Row[]>();
     for (const run of rows(draft.view, "runs", { state: "queued" })) {
-      if (ruleOf(rules, run.rule)) assignQueued(draft, run);
-      else stopRun(draft, run, "rule-gone", ...ruleGone(run.rule));
+      if (ruleOf(rules, run.rule)) {
+        assignQueued(draft, run);
+      } else {
+        const queued = removed.get(run.rule);
+        if (queued) queued.push(run);
+        else removed.set(run.rule, [run]);
+      }
+    }
+    for (const [rule, queued] of removed) {
+      if (queued.length === 1) {
+        stopRun(draft, queued[0], "rule-gone", ...ruleGone(rule));
+        continue;
+      }
+      const [summary] = ruleGone(rule);
+      for (const run of queued) cancelRun(draft, run, summary);
+      notify(
+        draft,
+        `rule-gone:${rule}:${draft.seq}`,
+        `规则「${rule}」不在了`,
+        `规则「${rule}」不在了（删掉或改名了），已停止 ${queued.length} 条排着的任务，不再逐条提醒。还要做的话重新触发这件事。`,
+        { fyi: true, once: true },
+      );
     }
     // Groups are counted, and open cards found, by the group on each row: what's going and what's left open move with
     // their rule, or the old group and the new each let a run through.

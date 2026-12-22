@@ -13,6 +13,7 @@
 // the bot lacking a permission isn't sent to sign in again, which can't grant it.
 // Feishu still counting an old connection of the app makes lark-cli refuse every listener for hours: retried every ten
 // seconds, unexplained, that floods the log and hides that clicks aren't arriving; waiting it out mustn't hold up stopping.
+// Long technical details push decisions off screen if they aren't folded behind the main text.
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -54,6 +55,27 @@ test("a card says which rule or task it came from, in every state, unless its ti
   );
   assert.equal(from(base), undefined, "the hub's own cards name no rule");
   assert.equal(from({ ...base, kind: "notice", rule: "AIHOT 告警", title: "AIHOT 告警" }), undefined);
+});
+
+test("feishu folds card details after the main text and before any actions", () => {
+  const details = "运行了 **npm test**";
+  const panel = {
+    tag: "collapsible_panel",
+    expanded: false,
+    header: {
+      title: { tag: "markdown", content: "**技术细节（开发看，可略）**" },
+      background_color: "grey",
+      icon_expanded_angle: -180,
+    },
+    border: { color: "grey", corner_radius: "8px" },
+    elements: [{ tag: "markdown", content: details }],
+  };
+  for (const card of [base, { ...base, kind: "notice", state: "closed", options: [] } satisfies Card]) {
+    const original = render(card);
+    const detailed = render({ ...card, details });
+    assert.equal(detailed.schema, "2.0");
+    assert.deepEqual(detailed.body.elements, [original.body.elements[0], panel, ...original.body.elements.slice(1)]);
+  }
 });
 
 test("a card shows its options while it's open, and what became of it after", () => {

@@ -123,6 +123,21 @@ export function render(card: Card) {
     body: {
       elements: [
         ...(card.text ? [{ tag: "markdown", content: card.text }] : []),
+        ...(card.details?.trim()
+          ? [
+              {
+                tag: "collapsible_panel",
+                expanded: false,
+                header: {
+                  title: { tag: "markdown", content: "**技术细节（开发看，可略）**" },
+                  background_color: "grey",
+                  icon_expanded_angle: -180,
+                },
+                border: { color: "grey", corner_radius: "8px" },
+                elements: [{ tag: "markdown", content: card.details }],
+              },
+            ]
+          : []),
         ...(card.state === "open"
           ? [...(notice ? textForm : []), ...card.options.map(option), ...(notice ? [] : textForm)]
           : [...afterwards, ...noteSaid]),

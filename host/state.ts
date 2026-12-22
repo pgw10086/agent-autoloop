@@ -15,7 +15,7 @@ const VIEWS = {
     "claimed_at seen_at finished_at manual summary error usage",
   run_events: "run_id event_id",
   cards:
-    "id key kind title text options recommend about state fyi quiet choice answer by result rule lane grp source " +
+    "id key kind title text details options recommend about state fyi quiet choice answer by result rule lane grp source " +
     "agent session run_id answer_event version created_at decided_at closed_at",
   deliveries: "card_id channel version ref tries first_try_at not_before error given_up",
   timers: "id rule lane key source agent session about at event_id created_at",

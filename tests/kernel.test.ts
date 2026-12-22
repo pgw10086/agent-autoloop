@@ -7,6 +7,7 @@
 // Source event IDs must not collide with internally generated answer or timer IDs.
 // Quiet notices must not escape through a channel; a stale writer must receive Conflict rather than a database failure.
 // A queued run whose rule was removed or renamed waits for good, unnoticed, because nothing can claim it.
+// Removing rules with several queued runs each floods the channel with a card to close for every run.
 // A run stopped by its failed receipt puts that receipt's usage, session and dedupe mark back to what they were before it.
 // Existing logs can contain a queued run with an old agent after a rules change; replay must retain claimed configurations.
 // An input the kernel doesn't have must be refused, even one named like something every object inherits.
@@ -131,6 +132,60 @@ test("a queued run whose rule is gone stops and says so, and the rest of the que
     view.close();
   }
 });
+test("removing rules cancels their queued runs and delivers one closed notice per rule", () => {
+  let view = seeded();
+  const act = (type: string, ...args: unknown[]) => {
+    const decided = decide(view, { type, args }, 1000, environment);
+    view = evolve(view, decided.facts);
+    return decided.value;
+  };
+  try {
+    const parallel = structuredClone(rules);
+    parallel.rules.find((rule) => rule.name === "告警")!.parallel = 3;
+    act("rules", parallel);
+    for (const id of ["one", "two", "three"]) {
+      act("ingest", "app", { id, type: "feedback.new", subject: id });
+    }
+    for (const id of ["one", "two"]) {
+      act("ingest", "ops", { id, type: "alert.raised", subject: id });
+    }
+    const renamed = structuredClone(parallel);
+    renamed.rules = renamed.rules.filter((rule) => rule.name !== "告警");
+    renamed.rules.find((rule) => rule.name === "意见")!.name = "新名字";
+    act("rules", renamed);
+    assert.deepEqual(
+      rows(view, "runs", { state: "queued" }).map((run) => run.rule),
+      ["告警也记一笔"],
+    );
+    for (const [rule, count] of [
+      ["意见", 3],
+      ["告警", 2],
+    ] as const) {
+      const stopped = rows(view, "runs", { rule });
+      assert.equal(stopped.length, count);
+      for (const run of stopped) {
+        assert.equal(run.state, "cancelled");
+        assert.equal(run.finished_at, new Date(1000).toISOString());
+        assert.equal(run.summary, "规则「" + rule + "」不在了，不再派发");
+      }
+    }
+    act("rules", renamed);
+    assert.equal(rows(view, "cards").length, 2);
+    for (const [rule, count] of [
+      ["意见", 3],
+      ["告警", 2],
+    ] as const) {
+      const card = act("nextCard", "chat");
+      assert.equal(card.title, "规则「" + rule + "」不在了");
+      assert.ok(card.text.includes("已停止 " + count + " 条排着的任务"));
+      assert.deepEqual([card.kind, card.state, card.options], ["notice", "closed", []]);
+    }
+    assert.equal(act("nextCard", "chat"), null);
+  } finally {
+    view.close();
+  }
+});
+
 test("a run already going when its rule goes finishes normally, and if it fails it stops rather than waits", () => {
   let view = seeded();
   const act = (type: string, ...args: unknown[]) => {

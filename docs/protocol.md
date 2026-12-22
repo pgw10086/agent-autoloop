@@ -173,7 +173,7 @@ POST /v1/tell    { "task": "每周清理", "key": "x", "text": "…" }   Authori
 这样说的是仅告知的通知（`fyi`），没有按钮，同一个 `key` 只发一次。写了 `cwd` 的 `elsewhere` 任务要你拍板时，用 `ask` 代替 `key` 和 `text`，内容和回执里的 `ask` 一样：
 
 ```
-POST /v1/tell    { "task": "每周清理", "ask": { "title", "text", "options": ["…", "…"], "recommend": 0, "about": "…", "key": "…" } }
+POST /v1/tell    { "task": "每周清理", "ask": { "title", "text", "details": "…", "options": ["…", "…"], "recommend": 0, "about": "…", "key": "…" } }
                                                                     Authorization: Bearer <接单程序的密钥>
 → 200 { "card": 57, "duplicate": false }
 ```
@@ -228,8 +228,8 @@ POST /v1/runs/12/result    Authorization: Bearer <token>   Result
   "limitedUntil": "2026-11-06T13:50:00+08:00", // 仅 outcome 为 failed 时可填
   "usage": { "input": 0, "output": 0, "cached": 0, "cost": 0 },
   // 下面就是回执，一个事务里一次生效
-  "ask":     [{ "title", "text", "options": ["…", "…"], "recommend": 0, "about": "留给接着干的自己", "key": "这件事的固定名字" }],
-  "notice":  [{ "title", "text", "key", "fyi": true }],
+  "ask":     [{ "title", "text", "details": "…", "options": ["…", "…"], "recommend": 0, "about": "留给接着干的自己", "key": "这件事的固定名字" }],
+  "notice":  [{ "title", "text", "details": "…", "key", "fyi": true }],
   "resolve": [{ "card": 3, "reason": "在哪核实了已解决" }],
   "later":   [{ "key": "…", "at": "2026-11-05T09:00:00+08:00", "about": "到时候查什么" }, { "key": "…", "cancel": true }],
   "events":  [{ "id", "type", "subject", "summary", "detail", "link" }]
@@ -243,6 +243,7 @@ POST /v1/runs/12/result    Authorization: Bearer <token>   Result
 - `usage` 由接单程序上报本次执行的用量，包含这次执行的回执重写；每一项都可以没有：`input`、`output`、`cached` 是 Token 数，`cost` 是美元。`input` 是全部输入，包括从缓存读的和写进缓存的；`cached` 是其中从缓存读的部分，价格通常只有一小部分，所以单独列出。中台把同一轮各次执行的已报数值相加，重复提交不重复计费；没有上报的字段保持缺省，不当成零。`agent-autoloop status` 按完成时间汇总今天和最近 7 天已结束的轮次，没上报的轮数如实写出来。
 - 有的 Agent 只给会话累计值（Codex 的 Token、Claude Code 的费用）。接单程序减去这次启动前的累计值再上报，所以这里总是本次的量；没有记录的续接不报这几项，详见[插件说明](plugins.md#agent-插件)。
 - `ask` 的 `key` 只在同一条规则的同一事项内查重。同一个 `key` 的卡片还开着就不再发，关掉之后再问是新的一次。按 `subject` 并行时，`app` 的 `prod:approve` 和 `app:prod` 的 `approve` 分属两个事项，各发一张卡片。
+- `ask` 和 `notice` 都可选填 `details`，最多 4000 个 Unicode 码点。正文 `text` 写结论和需要本人做的事，文件路径、提交号、测试命令等补充资料可以放在 `details`。空白或省略时卡片不带这个字段。老中台不认识 `details`，会拒收带它的整份回执，也会拒绝带它的 `/v1/tell` 提问。分开部署时先升中台再使用这个字段，旧接单程序照常交回执。
 - `notice` 可选填布尔字段 `fyi`：`true` 表示「仅告知」，卡片创建时就是 `closed`，仍会在创建后的 24 小时内投递，飞书显示灰卡、不带「已处理」按钮；不会进入后续轮次的 `open`，点击也不会产生回答事件。省略或填 `false` 时，通知带「已处理」按钮，也能被 `resolve` 结案。它一创建就结案了，所以同一个 `key` 下一轮再写还会再发一张；同一轮重试只发一次。规则写了 `tell: "never"` 时照样不发。老中台不认识这个字段，会拒收整份回执：中台和接单程序分开部署时先升中台。
 - `resolve` 只能结同来源、同组、这一轮领活前就有的卡片，越界的写进 `rejected`，不影响这一轮的结果。
 - `later` 的 `key` 范围是这个事项，同一个 `key` 再写一次就是改时间。
@@ -300,11 +301,12 @@ GET /v1/cards/next?wait=50    Authorization: Bearer <通道的密钥>
 
 // Card：这张卡片现在的样子。内容创建后不变，只有状态会变
 { "id": 56, "version": 2, "ref": null, "kind": "ask", "state": "open",
-  "title": "…", "text": "…", "options": ["…", "…"], "recommend": 0,
+  "title": "…", "text": "…", "details": "…", "options": ["…", "…"], "recommend": 0,
   "choice": null, "answer": null, "by": null, "result": null, "link": null, "rule": "…", "lane": "#12" }
 ```
 
 - `rule` 是创建这张卡片的规则或别处定时任务的名字，可能没有（比如中台自己的告警，标题就写着从哪来）。卡片从很多地方来，自带的飞书、桌面、Webhook 通道、卡片网页和 `agent-autoloop status` 都写明“来源：<rule>”，标题就是这个名字时不重复；自己写的通道也照这样。
+- `details` 是可选的补充资料，也会随 `/v1/state` 的卡片返回。飞书卡片和链接打开的表单页在正文下方折叠显示，默认收起。表单页把内容转义成纯文字，展开无需脚本。旧通道和客户端忽略这个字段即可。
 - `lane` 是卡片所在的事项，和 `/v1/state` 里的一样：写了 `parallel` 的规则是事件的 `subject`，别的规则和 `tell` 是空字符串。通道可以按它把卡片发回事项来的地方，比如来源在单聊里收到的任务，问题和结果也回那个单聊。它是对象，不是凭据：别的规则的回执可以用 `emits` 以同一来源发事件，本人 `run --subject` 也能写，回答和复查沿用原来的事项。所以通道只把认得的 `lane` 对到自己记过的去处（比如自己受理时记下的会话），不按它直接打开任意会话；发到哪里，回答都照样核对 `answerers` 和 `ref`。旧通道忽略这一项即可。
 - `ref` 是空的就发一条新的；不是空的就把那条改成现在的样子，改不了就直接报告。
 - 发完报告：`POST /v1/cards/56/delivered { "version": 2, "ref": "om_xxx" }`。没报告的过一分钟会再给你。**支持幂等键的平台，发新消息只用卡片编号，不带版本**（飞书改不动已经结束的卡片时另发一条，这一条才带版本）。平台不支持时无法保证去重，Webhook 模板可能在报告丢失后重发。
@@ -407,7 +409,7 @@ POST /v1/rules/巡检/run        { "subject": "#12", "reason": "看一眼" }    
 | 你点了两次，或者两边同时点               | 只算第一次                                                                                                                                                                                                                                                                                                                                                                |
 | 提问之后问题自己好了                     | 后面的 Agent 核实后在 `resolve` 里结掉，卡片自动改成“不用决定了”                                                                                                                                                                                                                                                                                                          |
 | 规则写错了                               | 旧规则继续跑，告诉你错在哪                                                                                                                                                                                                                                                                                                                                                |
-| 规则删掉或改名了                         | 还没领走的和之后没跑成的这一轮记为 `cancelled`，不再派发，发一张通知卡片；之后到期的复查也不再派发，同样发通知卡片，写明复查的开头；已经在跑的跑完照常收结果                                                                                                                                                                                                              |
+| 规则删掉或改名了                         | 还在排队的轮次记为 `cancelled`，不再派发。同一条规则只停了一轮时发一张待结案通知，停了两轮或更多时合成一张仅告知的灰卡，写明停了几轮。已经在跑的照常收结果，之后没跑成才停下并单独通知。之后到期的复查也不再派发，通知里写明复查的开头。                                                                                                 |
 | 规则暂停了                               | 到点跳过、事件不接，都不积压；排队的留着；恢复后不自动补跑，定时的从下一个时刻照常跑；恢复时列出跳过的事件，用 `replay` 补跑，每条只补一次                                                                                                                                                                                                                                |
 | 暂停写了 `until`，中台到点时没开着       | 醒来就恢复，暂停期间的时刻不补                                                                                                                                                                                                                                                                                                                                            |
 | Agent 用量到上限                         | 插件交回 `limitedUntil` 时（内置的 Claude Code、Codex 插件会交），到这个时间前不再派活给这个 Agent，写了 `fallback` 的先交给替补，排着的和新来的都留着，到点自动接着派；发一张通知卡片写明几点恢复，只发一次，恢复后自动关掉；本人手动运行一轮可以提前试，跑通就解除                                                                                                      |

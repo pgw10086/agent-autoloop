@@ -26,19 +26,22 @@
 // Receipt FYIs must arrive closed without buttons, stay out of later open lists, and never wake work when clicked;
 // ordinary notices, questions, quiet rules, and the one-day FYI delivery window must keep their existing behavior.
 // The why timeline must show receipt FYIs without adding empty closures or repeating hub-generated end notices.
+// Receipt details can be lost on the way to a channel, owner state or the card link, or run as markup on that page.
 // The answers material carries the chosen text, or a 0-based choice gets read as the first option (issue #197: an Agent
 // reported 绿色 as 蓝色). It doesn't carry the events the question was asked about, or after a second question only the
 // first answer, so a source can't tie what the answer led to back to the id it sent (issue #320).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { at, setup } from "./helpers.ts";
+import { cardPage } from "../kernel/card-page.ts";
 import { render } from "../plugins/feishu/channel.ts";
 import { formatWhy } from "../cli/why.ts";
 
 setup("cards");
 const { ingest } = await import("./hub.ts");
 const { cancel, claimNext, execute, finish, heartbeat, started, sweep, why } = await import("./hub.ts");
-const { answer, resolve, nextCard, delivered, failed, tell, cardByToken, getView, stateOf } = await import("./hub.ts");
+const { answer, resolve, nextCard, delivered, failed, tell, cardByToken, getView, stateOf, view } =
+  await import("./hub.ts");
 const { AuthError, InputError, NotFound } = await import("../kernel/errors.ts");
 const { all, one, run } = await import("./storage.ts");
 
@@ -878,4 +881,43 @@ test("a card's link goes only to a channel that allows it, and opens only that c
   assert.equal(nextCard("chat", at(1))!.link, null, "a channel with buttons has no use for a link that answers");
   assert.equal(cardByToken(new URL(link).pathname.slice("/c/".length))!.id, id);
   assert.equal(cardByToken("made-up"), undefined);
+});
+
+test("receipt details reach the card views and fold as literal text on the card page", () => {
+  clean();
+  ingest("app", note(1), at(0));
+  const job = claim("w1", at(0))!;
+  const details = "<script>\"测试\" & '结果'</script>";
+  finish(
+    job.run,
+    job.token,
+    {
+      outcome: "done",
+      ask: [{ ...question, details }],
+      notice: [
+        { title: "核对好了", text: "已通过", details: "运行了 npm test", fyi: true },
+        { title: "要补记录", text: "请补记录", details: "  " },
+        { title: "要确认", text: "请确认" },
+      ],
+    },
+    at(1),
+  );
+  const shown = Array.from({ length: 4 }, () => nextCard("plain", at(1))!);
+  const state = stateOf(at(1));
+  assert.equal(shown[0].details, details);
+  assert.equal(shown[1].details, "运行了 npm test");
+  assert.equal(state.cards.find((c) => c.id === shown[0].id)?.details, details);
+  assert.equal(state.recentCards.find((c) => c.id === shown[1].id)?.details, "运行了 npm test");
+  for (const item of shown.slice(2)) {
+    assert.ok(!Object.hasOwn(item, "details"));
+    assert.doesNotMatch(cardPage(item), /<details/);
+  }
+  const linked = cardByToken(new URL(shown[0].link!).pathname.slice("/c/".length))!;
+  const page = cardPage(view(linked));
+  assert.ok(
+    page.includes(
+      "<p>占了 10 GB。</p><details><summary>技术细节</summary><p>&lt;script&gt;&quot;测试&quot; &amp; &#39;结果&#39;&lt;/script&gt;</p></details><form",
+    ),
+  );
+  assert.doesNotMatch(page, /<script/);
 });

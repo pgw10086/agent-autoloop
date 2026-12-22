@@ -10,8 +10,16 @@ export const ANSWER_REF = 500;
 /** A channel's own reference to the message it sent. */
 export const DELIVERY_REF = 500;
 export type Later = { key: string; at?: string; about?: string; cancel?: boolean };
-export type Ask = { title: string; text: string; options: string[]; recommend?: number; about?: string; key?: string };
-export type Notice = { title: string; text: string; key?: string; fyi?: boolean };
+export type Ask = {
+  title: string;
+  text: string;
+  details?: string;
+  options: string[];
+  recommend?: number;
+  about?: string;
+  key?: string;
+};
+export type Notice = { title: string; text: string; details?: string; key?: string; fyi?: boolean };
 export type Usage = { input?: number; output?: number; cached?: number; cost?: number };
 
 /** Missing figures stay missing: zero is a price or token count that was actually reported. */
@@ -113,9 +121,10 @@ export function dateTime(value: unknown): boolean {
 }
 
 const validAsk = (ask: Item) =>
-  only(ask, ["title", "text", "options", "recommend", "about", "key"]) &&
+  only(ask, ["title", "text", "details", "options", "recommend", "about", "key"]) &&
   text(ask.title, 200) &&
   text(ask.text, 4000) &&
+  optional(ask.details, 4000) &&
   optional(ask.about, 4000) &&
   optional(ask.key, 100) &&
   Array.isArray(ask.options) &&
@@ -131,9 +140,10 @@ const validAsk = (ask: Item) =>
 export const isAsk = (value: unknown) => isItem(value) && validAsk(value as Item);
 
 const validNotice = (notice: Item) =>
-  only(notice, ["title", "text", "key", "fyi"]) &&
+  only(notice, ["title", "text", "details", "key", "fyi"]) &&
   text(notice.title, 200) &&
   text(notice.text, 4000) &&
+  optional(notice.details, 4000) &&
   optional(notice.key, 100) &&
   (notice.fyi === undefined || typeof notice.fyi === "boolean");
 
