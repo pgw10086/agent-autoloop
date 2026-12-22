@@ -14,6 +14,7 @@
 // Feishu still counting an old connection of the app makes lark-cli refuse every listener for hours: retried every ten
 // seconds, unexplained, that floods the log and hides that clicks aren't arriving; waiting it out mustn't hold up stopping.
 // Long technical details push decisions off screen if they aren't folded behind the main text.
+// Without an arrow on the folded panel, the reader has no visual cue that it opens.
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -65,6 +66,8 @@ test("feishu folds card details after the main text and before any actions", () 
     header: {
       title: { tag: "markdown", content: "**技术细节（开发看，可略）**" },
       background_color: "grey",
+      icon: { tag: "standard_icon", token: "down-small-ccm_outlined", size: "16px 16px" },
+      icon_position: "right",
       icon_expanded_angle: -180,
     },
     border: { color: "grey", corner_radius: "8px" },
